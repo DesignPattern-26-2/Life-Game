@@ -1,6 +1,215 @@
 # Life-Game
 CAU CSE DP project
 
+## 개요
+
+[Holub Life 1.02](https://holub.com/software/life/index.html)에 설계 패턴을 적용해 기능 6개를 더하고 원본 구조 일부를 개선한 Design Patterns 2026 팀 프로젝트입니다.
+
+- 원본 기능(Grid·Go 메뉴, 클릭 편집, `.life` 파일 저장·불러오기, Conway 규칙)은 그대로 동작합니다.
+- 새 기능은 새 클래스로 만들고 원본 클래스는 필요한 곳만 고쳤습니다. 소스 14개 → 79개, 고친 원본은 7개(`Universe`, `Life`, `Clock`, `Cell`, `Neighborhood`, `Resident`, `MenuSite`)입니다.
+- JUnit 5로 검증합니다. `bash scripts/test.sh`(Windows: `powershell -ExecutionPolicy Bypass -File scripts\test.ps1`)가 `test/`와 `tests/`의 테스트 510개를 한 번에 실행합니다(커밋 `f86f355`에서 510개 통과).
+
+| 기능 | 화면 | 적용한 패턴 | 설명 |
+|---|---|---|---|
+| 단축키·매크로 | Edit > Shortcuts... | Command, Adapter, Composite, Observer | 아래 「단축키·매크로」 |
+| 편집 도구와 Undo | Tool, Edit 메뉴 | State, Adapter, Command(되돌리기) | 아래 「편집 도구와 Undo」 |
+| 규칙·경계 | Rule, Boundary 메뉴 | Strategy, Observer | 아래 「규칙·경계」 |
+| 패턴 보관 | Grid > Patterns... | Command, Observer, Repository | 아래 「사용자 패턴 라이브러리」 |
+| 세대 타임라인 | 보드 아래 패널 | Memento, Observer | 아래 「1. Timeline」 |
+| 셀 통계 | 보드 오른쪽 패널 | Observer | 아래 「2. Statistics」 |
+
+### 기능을 잇는 방식
+
+- 기능 패키지(`edit`, `patterns`, `shortcut`)는 서로 import하지 않습니다. `Universe`와 `Life`가 각 기능에 필요한 동작을 함수 객체(`Runnable`, `Consumer<Runnable>`, `BooleanSupplier`)로 넘겨 연결합니다. `Universe`가 Mediator 역할을 하지만 Mediator 인터페이스는 없고, 기능 클래스는 `Universe`를 모릅니다.
+- 그래서 기능 하나를 다른 기능이나 창 없이 테스트할 수 있습니다. 510개 중 492개는 화면 없이(`-Djava.awt.headless=true`) 실행됩니다.
+- 팀이 정한 공통 규칙
+  - 편집이 시작되거나 새 창(Load, Store, Patterns..., Shortcuts..., Rule > Custom...)이 열리면 진행을 멈춥니다.
+  - Undo는 같은 세대 안의 편집만 되돌립니다. 세대 진행, 타임라인 이동, 새 게임, 규칙·경계 변경이 일어나면 Undo 목록을 비웁니다.
+  - 새 게임(Clear, Load, 패턴 Apply)과 규칙·경계 변경은 타임라인을 새 0세대로 시작합니다.
+- 지키지 못한 곳: 타임라인과 통계는 같은 패키지에서 서로 참조합니다. 패턴 메뉴는 정지 동작을 넘겨받지 않고 `Clock`을 직접 부릅니다. 연결을 모두 맡은 `Universe`가 256줄에서 477줄로 커졌습니다.
+
+## 단축키·매크로
+
+모든 메뉴 항목을 키보드로 실행하고, 여러 명령을 묶은 매크로를 만듭니다. 설계 결정과 검토한 대안은 [단축키 설계 결정 기록](docs/decisions/shortcut.md)에 있습니다.
+
+### 기능과 조작
+
+| 기능 | 동작 |
+|---|---|
+| 기본 단축키 | 처음 실행하면 메뉴 항목 33개 모두에 키가 지정되어 있습니다(아래 표) |
+| Edit > Shortcuts... | 명령 목록 창. 키 지정(Assign Key...), 해제(Clear Key), 실행(Run), 매크로 만들기(New Macro...)·삭제(Delete Macro) |
+| 키 충돌 | 다른 명령이 쓰는 키는 지정을 거부하고 어느 명령이 쓰는지 알려 줍니다. 명령 하나에는 키 하나입니다 |
+| 매크로 | 명령을 골라 순서대로 묶습니다. 매크로 안에 매크로를 넣을 수 있고, 다른 매크로가 쓰는 매크로는 지울 수 없습니다 |
+| 저장 | 키맵과 매크로는 바뀔 때마다 사용자 홈의 `.life-game/keymap.properties`, `.life-game/macros.properties`에 저장됩니다. `keymap.properties`를 지우면 기본 단축키로 돌아갑니다 |
+| 입력 칸 보호 | 타임라인의 세대 번호처럼 글자를 입력하는 칸에 커서가 있으면 Space, 글자, 숫자 키의 단축키는 쉬고 글자가 입력됩니다 |
+
+| 메뉴 | 기본 단축키 |
+|---|---|
+| Grid | Clear Ctrl+N, Load Ctrl+O, Store Ctrl+S, Patterns... Ctrl+L, Exit Ctrl+Q |
+| Go | Pause or Resume Space, Tick (Single Step) Ctrl+T, Halt Ctrl+0, Agonizing·Slow·Medium·Fast Ctrl+1~4 |
+| Edit | Undo Ctrl+Z, Redo Ctrl+Y, Copy Ctrl+C, Cut Ctrl+X, Paste Ctrl+V, Delete Delete, Deselect Esc, Shortcuts... Ctrl+K |
+| Tool | Click (Toggle) V, Pen P, Eraser E, Select M |
+| Rule | 프리셋 6개 Ctrl+Shift+1~6, Custom... Ctrl+R |
+| Boundary | Wall Ctrl+Shift+W, Torus Ctrl+Shift+T |
+
+### 원본과 비교
+
+- 원본은 동작이 `MenuSite.addLine`에 넘긴 익명 리스너 안에만 있어서 메뉴를 클릭하는 것 말고는 실행할 방법이 없었습니다.
+- 원본 `MenuSite`에도 메뉴 단축키를 거는 기능(`mapNames`, `addMapping`)이 있지만, 메뉴 항목을 추가하기 전에 표를 정해야 하고 Life는 이 기능을 쓰지 않습니다. 실행 중에 키를 바꾸거나 충돌을 검사하거나 명령을 묶는 기능은 없습니다.
+- 고친 원본: `MenuSite` +21줄(메뉴 항목 추가 알림), `Life`(기능 설치), `Clock`(`toggle()`과 Go > Pause or Resume 항목).
+
+### 설계
+
+| 패턴 | 참여 클래스 | 적용 이유 |
+|---|---|---|
+| Command | `Command` ← `ActionListenerCommand`, `MacroCommand`. 보관 `CommandRegistry`. 실행 `CommandAction`(키), Shortcuts 창의 Run 버튼 | 키, Run 버튼, 매크로가 메뉴와 같은 동작을 실행해야 합니다. 원본의 실제 동작(`outermostCell.clear()`, `startTicking()` 등)은 private이거나 익명 리스너 안에 있어 원본을 고치지 않고는 부를 수 없으므로, 메뉴에 달린 원래 리스너를 Receiver로 둡니다 |
+| Adapter | `ActionListenerCommand`(ActionListener → Command), `CommandAction`(Command → Swing `Action`) | 원본 리스너와 Swing의 키 바인딩(InputMap/ActionMap)을 고치지 않고 `Command`에 맞춥니다 |
+| Composite | `MacroCommand`가 `Command` 목록을 가집니다 | 키 바인딩, 명령 목록 창, Run 버튼이 명령과 매크로를 구분하지 않습니다 |
+| Observer | `MenuSite.LineListener` ← `MenuCommandCollector`. `ChangeObserver` ← `KeyBinder`, `ShortcutTableModel`, 파일 저장 | 메뉴를 등록하는 클래스가 단축키 기능을 몰라도 됩니다. 키맵이 바뀌면 키 바인딩, 표, 파일이 각자 따라옵니다 |
+
+- OCP: 다른 기능이 `MenuSite.addLine`으로 메뉴를 더하면 자동으로 명령이 됩니다. Edit, Tool, Rule, Boundary 메뉴와 나중에 추가된 Undo, Redo가 명령을 모으는 클래스(`Command`, `ActionListenerCommand`, `MenuCommandCollector`, `CommandRegistry`)를 고치지 않고 명령 목록에 들어왔습니다.
+- SRP: 키 지정과 충돌 검사(`Keymap`), Swing 키 바인딩(`KeyBinder`), 파일 저장(`KeymapStore`, `MacroStore`), 명령 보관(`CommandRegistry`)을 나눴습니다.
+- DIP: 메뉴 항목 추가 알림 인터페이스(`LineListener`)를 알리는 쪽인 `MenuSite` 안에 두어, 범용 UI 패키지(`com.holub.ui`)가 단축키 패키지를 import하지 않습니다.
+- ISP: 알림 인터페이스 `LineListener`, `ChangeObserver`는 메서드가 하나입니다.
+- `CommandRegistry`, `Keymap`, `UserMacros`는 Singleton으로 만들지 않고 `ShortcutFeature`가 생성자로 넘깁니다. 테스트마다 빈 객체를 새로 만듭니다.
+
+### 테스트
+
+`test/com/holub/life/shortcut/`에 85개가 있습니다.
+
+| 대상 | 테스트 클래스(개수) |
+|---|---|
+| 명령과 수집 | `ActionListenerCommandTest`(7), `CommandRegistryTest`(8), `MenuCommandCollectorTest`(5) |
+| 키 | `KeymapTest`(11), `KeyBinderTest`(11), `KeymapStoreTest`(8), `DefaultKeymapTest`(6) |
+| 매크로 | `MacroCommandTest`(7), `UserMacrosTest`(11), `MacroStoreTest`(5) |
+| 명령 목록 표(창 없이) | `ShortcutTableModelTest`(6) |
+
+### 한계
+
+- 기본 단축키 표(`DefaultKeymap`)는 메뉴 이름을 문자열로 압니다. 메뉴 이름을 바꾸면 이 표도 고쳐야 합니다.
+- 명령은 실행만 합니다. 되돌리기는 편집 기능의 Undo가 맡습니다.
+- 매크로를 고치는 기능은 없습니다(지우고 다시 만듭니다).
+- Shortcuts 창 안의 조작과 `MenuSite`의 알림 자체는 JUnit이 없습니다.
+
+## 편집 도구와 Undo
+
+마우스로 셀을 그리고 지우고, 영역을 복사해 붙여넣고, 같은 세대 안에서 한 편집을 되돌립니다.
+
+### 기능과 조작
+
+| 메뉴 | 항목 | 동작 |
+|---|---|---|
+| Tool | Click (Toggle) | 원본과 같은 클릭 토글. 처음 선택된 도구입니다 |
+| Tool | Pen, Eraser | 누르거나 끌면서 지나간 칸을 살리거나 지웁니다. 빠르게 끌어도 선이 끊기지 않습니다 |
+| Tool | Select | 끌어서 사각형 영역을 고릅니다. 고르면 진행이 멈춥니다 |
+| Edit | Copy, Cut, Delete, Deselect | 선택 영역을 복사, 잘라내기, 지우기, 선택 해제 |
+| Edit | Paste | 붙여넣기 도구로 바뀝니다. 누른 칸을 왼쪽 위로 해서 붙이고(빈 칸도 덮어씀), 같은 조각을 여러 곳에 찍을 수 있습니다 |
+| Edit | Undo, Redo | 편집 한 번을 통째로 되돌리거나 다시 합니다 |
+
+- 편집 한 번은 마우스를 누르고 뗄 때까지, 또는 Edit 메뉴 명령 하나입니다. 펜으로 길게 그은 선도 Undo 한 번에 사라집니다.
+- 편집을 시작하면 진행이 멈추고, 셀이 실제로 바뀐 편집만 타임라인의 현재 세대에 기록됩니다.
+
+### 원본과 비교
+
+| 항목 | 원본 | 현재 |
+|---|---|---|
+| 마우스 | `mousePressed`가 `userClicked`(픽셀 좌표 토글)를 직접 부릅니다. 끌기 없음 | 누름·끌기·놓음을 `EditToolbox`에 넘깁니다. `Universe`에 도구별 분기가 없습니다 |
+| 칸 접근 | 토글뿐 | `BoardEditor`: 칸 좌표로 읽고 쓰는 메서드 4개 |
+| 되돌리기 | 없음 | `EditSession`이 편집 전후의 살아 있는 칸을 비교해 `CellChange`를 만들고 `EditUndo`가 쌓습니다 |
+
+- 고친 원본: `Universe`(마우스 처리, Edit·Tool 메뉴). `Cell`, `Neighborhood`, `Resident`의 `userClicked`는 그대로 두고 `CellBoardEditor`가 부릅니다.
+
+### 설계
+
+| 패턴 | 참여 클래스 | 적용 이유 |
+|---|---|---|
+| State | State `EditTool` ← `ToggleTool`, `BrushTool`(펜·지우개 객체 2개), `SelectTool`, `PasteTool`. Context `EditToolbox` | 같은 마우스 입력이 지금 고른 도구에 따라 다르게 동작합니다. `Universe`의 누름·끌기·놓음 세 곳에 도구별 분기를 두지 않습니다. 도구는 사용자가 메뉴로 고를 때 `Universe`가 `select()`로 바꿉니다 |
+| Adapter | Target `BoardEditor`, Adaptee 원본 `Cell`, Adapter `CellBoardEditor` | 원본 `Cell`에는 "좌표의 셀 읽기", "지정한 상태로 만들기"가 없습니다. `Cell`을 고치지 않고 원본의 `transfer`(Store가 쓰는 것)와 `userClicked`를 조합해 만듭니다 |
+| Command의 되돌리기 | `CellChange`(켜진 칸·꺼진 칸, `undo()`, `redo()`), 기록 `EditUndo`, 편집 단위 `EditSession` | 편집을 되돌리려면 편집이 한 일을 객체로 가지고 있어야 합니다. 도구·메뉴 명령마다 명령 클래스를 두지 않고 편집 전후의 차이로 하나를 만들어, 도구가 늘어도 되돌리기 코드는 늘지 않습니다. 교과서와 달리 실행 전에 명령을 만들지 않고 편집이 끝난 뒤 만듭니다 |
+
+- SRP: 편집 한 번의 시작과 끝(`EditSession`), Undo·Redo 목록(`EditUndo`), 한 편집의 되돌리기(`CellChange`), 선택 영역 명령(`ClipboardEditor`), 픽셀→칸 좌표 변환(`CellCoordinates`)을 나눴습니다.
+- OCP: 새 도구는 `EditTool`을 구현하고 `Universe`의 Tool 메뉴에 등록하면 됩니다. `EditSession`과 Undo를 더할 때 도구 클래스 4개는 고치지 않았습니다.
+- ISP: 편집 도구는 계산·그리기·저장이 함께 있는 원본 `Cell`(메서드 13개) 대신 `BoardEditor`(4개)만 압니다.
+- DIP: 도구는 `BoardEditor` 인터페이스에 의존합니다. `edit` 패키지가 아는 원본 타입은 `CellBoardEditor`가 쓰는 `Cell` 하나이고, 테스트는 가짜 보드(`FakeBoard`)로 창 없이 돕니다.
+
+### 테스트
+
+`test/com/holub/life/edit/`에 98개가 있습니다.
+
+| 대상 | 테스트 클래스(개수) |
+|---|---|
+| 보드 접근과 좌표 | `CellBoardEditorTest`(15), `CellCoordinatesTest`(6) |
+| 도구 | `EditToolTest`(13), `SelectToolTest`(12) |
+| 클립보드 | `CellPatternTest`(11), `ClipboardEditorTest`(15) |
+| 편집 단위와 Undo | `EditSessionTest`(22), `CellChangeTest`(4) |
+| 다른 기능과의 연결 | `FeatureConnectionTest`의 Undo 9개: 세대 진행, 타임라인 이동, Clear, 패턴 Apply, 규칙·경계 변경 뒤에는 Undo가 아무것도 하지 않는지 |
+
+### 한계
+
+- 도구별 커서와 "고르면 멈춤" 값은 도구가 아니라 `Universe`에 있습니다.
+- `CellChange`는 편집의 이름(펜, 붙여넣기)을 몰라서 메뉴에 무엇을 되돌리는지 보여 주지 못합니다. Undo, Redo 항목은 되돌릴 것이 없어도 켜져 있습니다.
+
+## 규칙·경계
+
+생사 규칙과 보드 가장자리 처리를 실행 중에 바꿉니다.
+
+### 기능과 조작
+
+| 메뉴 | 항목 | 동작 |
+|---|---|---|
+| Rule | Conway (B3/S23) | 원본 규칙. 처음 선택되어 있습니다 |
+| Rule | HighLife (B36/S23), Seeds (B2/S), Day & Night (B3678/S34678), Life without Death (B3/S012345678), Maze (B3/S12345) | 프리셋 |
+| Rule | Custom... | B/S 표기를 직접 입력합니다(예: `B36/S23`). 잘못된 표기와 B0 규칙은 거부합니다 |
+| Boundary | Wall | 원본과 같습니다. 보드 밖은 항상 죽은 칸입니다 |
+| Boundary | Torus | 위아래, 왼쪽과 오른쪽 가장자리가 이어집니다 |
+
+- 현재 설정은 창 제목(`Rule: Conway (B3/S23), Boundary: Wall`)과 메뉴의 체크 표시로 보입니다. 단축키나 매크로로 바꿔도 체크가 따라옵니다.
+- 규칙이나 경계를 바꾸면 타임라인이 새 0세대로 시작하고 Undo 목록이 비워집니다.
+
+### 원본과 비교
+
+```java
+// 원본 Resident.figureNextState: Conway 규칙이 식으로 적혀 있다
+willBeAlive = (neighbors==3 || (amAlive && neighbors==2));
+// 현재: 규칙 객체에 맡긴다
+willBeAlive = settings.rule().nextState( amAlive, neighbors );
+```
+
+- 경계: 원본은 틱마다 가장 바깥 셀의 이웃 8개로 `Cell.DUMMY`(항상 죽은 셀)를 넘겼습니다. 지금은 `BoundaryMode`가 무엇을 넘길지 정합니다(Wall은 `DUMMY`, Torus는 바깥 셀 자신).
+- 고친 원본: `Resident`(설정 필드, 규칙 위임), `Cell`·`Neighborhood`(`activate()`: 규칙이 바뀌면 계산을 건너뛰던 블록을 깨움), `Universe`(설정, 경계 계산, 리스너), `Life`(창 제목).
+
+### 설계
+
+| 패턴 | 참여 클래스 | 적용 이유 |
+|---|---|---|
+| Strategy(규칙) | Strategy `Rule` ← `LifeLikeRule`. 쓰는 곳 `Resident.figureNextState` | 규칙을 더할 때마다 원본 `Resident`에 분기를 넣지 않습니다. 규칙들은 숫자만 다르고 계산 방식이 같아서, 규칙마다 클래스를 만들지 않고 `LifeLikeRule` 하나를 B/S 숫자로 매개변수화했습니다 |
+| Strategy(경계) | `BoundaryMode` ← `WALL`, `TORUS` | 경계는 "바깥 셀의 이웃으로 무엇을 넘길지"만 다릅니다. Torus는 원본의 Composite 구조와 `edge()`를 그대로 씁니다 |
+| Observer | Subject `SimulationSettings`(원본 `Publisher` 재사용). Observer `Universe`(블록 깨우기, 타임라인 새로 시작, Undo 비우기), `Life`(창 제목), `SimulationMenu`(체크 표시) | 설정은 메뉴뿐 아니라 단축키와 매크로로도 바뀝니다. 바꾸는 쪽이 받는 쪽을 직접 부르지 않습니다 |
+
+- 모든 `Resident`가 설정 객체 하나를 공유합니다(Prototype으로 복제될 때 참조만 복사). 규칙을 바꿀 때 셀 4,096개를 고치지 않습니다.
+- OCP: B/S 표기로 적을 수 있는 규칙은 Custom... 입력이나 `LifeLikeRule`의 프리셋 한 줄로 더하고, `Resident`의 계산 코드는 고치지 않습니다.
+- DIP: `Resident`는 구체 규칙이 아니라 `Rule` 인터페이스에 의존합니다.
+- LSP: `LifeLikeRule`이 아닌 `Rule` 구현을 끼워도 보드, 창 제목, 메뉴가 동작하는지 `RuleSubstitutionTest`로 확인합니다.
+- SRP: Rule·Boundary 메뉴는 `Universe`에 넣지 않고 `SimulationMenu`로 나눴습니다. 메뉴는 설정만 바꾸고 그 결과는 리스너가 처리합니다.
+
+### 테스트
+
+`test/com/holub/life/`에 51개가 있습니다.
+
+| 테스트 클래스(개수) | 확인하는 것 |
+|---|---|
+| `LifeLikeRuleTest`(17) | Conway가 원본 식과 이웃 0~8 모든 경우에 같은지, HighLife·Seeds 판정, B/S 표기의 해석과 거부 |
+| `SimulationSettingsTest`(20) | 실행 중 규칙 변경, 블록 깨우기, Wall과 Torus(상하, 좌우, 모서리), 변경 알림 |
+| `SimulationMenuTest`(11) | 메뉴 밖에서 바꾼 설정의 체크 표시, Custom 창을 열기 전의 정지 |
+| `RuleSubstitutionTest`(3) | `LifeLikeRule`이 아닌 `Rule` 구현으로 바꿔 끼우기 |
+
+### 한계
+
+- 테스트를 뺀 코드의 `Rule` 구현은 `LifeLikeRule` 하나입니다. B/S 표기로 적을 수 없는 규칙이 필요해질 때 두 번째 구현을 둡니다.
+- B0 규칙(이웃이 0개여도 태어나는 규칙)은 원본의 "변화 없는 블록 건너뛰기"와 양립하지 않아 지원하지 않습니다.
+- 통계의 군집 계산과 편집의 보드 밖 처리는 Torus에서도 가장자리에서 끊습니다.
+- Day & Night, Life without Death, Maze의 판정을 직접 보는 테스트는 없습니다.
+
 ## 사용자 패턴 라이브러리
 
 메인 보드에서 셀을 배치한 후 메뉴에서 **Grid > Patterns...**를 누르면 시뮬레이션이 정지되고 패턴 라이브러리 창이 열립니다. 현재 보드의 모양은 임시 항목 **Current**로 표시되며, 저장된 패턴은 이름과 썸네일로 확인할 수 있습니다. 최초 목록에는 Glider, Blinker, Block, Toad가 제공됩니다.
@@ -51,6 +260,20 @@ JUnit 5 테스트로 기본 프리셋, 세대 변화, 편집 상태, 현재 보�
 ## 설계와 통합
 
 Observer로 모델 변경을 화면에 반영하고, Repository로 파일 저장을 분리합니다. 현재 보드 읽기와 패턴 배치는 기존 Composite/Memento 구조를 활용하며, 배치 요청은 Command로 전달합니다. 썸네일 렌더링은 PatternListCellRenderer에 분리합니다.
+
+| 패턴 | 참여 클래스 | 적용 이유 |
+| --- | --- | --- |
+| Command | `PlacePresetCommand`(`Runnable` 구현). 실제 배치 `PatternPlacer`. 실행 시점은 `Universe.newGame` | 고정 메뉴를 편집 창으로 바꿔도 배치 알고리즘을 UI 이벤트 안에 다시 쓰지 않습니다. 저장한 패턴(`StoredPattern`)도 같은 명령으로 배치됩니다 |
+| Observer | Subject `PatternEditorModel`(`PropertyChangeSupport`), Observer `PatternEditorDialog` | 버튼 활성화 규칙을 모델에 한 번 정의하고 화면이 따라오게 합니다 |
+| Repository (GoF 아님) | `PatternRepository` ← `FilePatternRepository` | 모델과 화면이 파일 경로, XML, 실패 처리를 다루지 않습니다 |
+| Composite·Memento (원본 재사용) | 원본 `Cell.Memento`와 `transfer()` | `Neighborhood`의 private 격자에 접근하지 않고 배치하고 읽습니다 |
+| Simple Factory (GoF 아님) | `PatternFactory` | 기본 패턴 4개를 한곳에서 공급합니다. 사용자 패턴은 클래스 없이 데이터로 늘어납니다 |
+
+- SRP: 편집 상태와 버튼 규칙(`PatternEditorModel`), 파일 저장(`FilePatternRepository`), 배치(`PatternPlacer`), 목록 그리기(`PatternListCellRenderer`), 창(`PatternEditorDialog`)을 나눴습니다.
+- DIP: 편집 모델은 `PatternRepository` 인터페이스만 압니다. 테스트는 메모리 저장소로 바꿔 끼워 저장 실패 때 편집 내용이 남는지 확인합니다. 모델에는 Swing 의존이 없습니다.
+- 패턴 창은 타임라인과 Undo를 모릅니다. `Universe`가 넘겨준 새 게임 콜백(`Consumer<Runnable>`)에 배치 명령을 넘기면, `Universe`가 진행을 멈추고 명령을 실행한 뒤 타임라인을 새 0세대로 시작하고 Undo 목록을 비웁니다.
+- 테스트: `test/com/holub/life/patterns/`의 `FilePatternRepositoryTest`(8), `PatternEditorTest`(21), `PatternPresetTest`(12).
+- 한계: `PatternLibraryMenu`는 창을 열기 전에 `Clock.instance().stop()`을 직접 부릅니다(다른 창은 정지 동작을 넘겨받습니다). `PatternRepository`의 구현은 테스트를 빼면 1개입니다.
 
 ### 주요 변경 파일
 
