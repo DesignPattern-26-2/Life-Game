@@ -200,6 +200,12 @@ public class Universe extends JPanel
 			}
 		);
 
+		// Keep editor/storage details outside the original simulation mediator.
+		// 패턴 Apply는 보드 전체를 바꾸는 "새 게임"이다. 패턴 쪽은 타임라인을
+		// 모르므로, 보드를 바꾸는 일을 newGame()에 맡기게 한다.
+		// 보드를 저장하고 불러오는 일이라 Store 아래, Exit 위에 "Patterns..."를 둔다.
+		PatternLibraryMenu.install(this, outermostCell, this::newGame);
+
 		MenuSite.addLine
 		(	this, "Grid", "Exit",
 			new ActionListener()
@@ -208,11 +214,6 @@ public class Universe extends JPanel
 		        }
 			}
 		);
-
-        // Keep editor/storage details outside the original simulation mediator.
-        // 패턴 Apply는 보드 전체를 바꾸는 "새 게임"이다. 패턴 쪽은 타임라인을
-        // 모르므로, 보드를 바꾸는 일을 newGame()에 맡기게 한다.
-        PatternLibraryMenu.installWhenReady(this, outermostCell, this::newGame);
 
 		Clock.instance().addClockListener(history::advance);
 
@@ -239,7 +240,8 @@ public class Universe extends JPanel
 			}
 		);
 
-		new SimulationMenu( settings, this );
+		// Custom 입력 창도 새 창이므로, 열리기 전에 진행을 멈추게 한다(팀 규칙).
+		new SimulationMenu( settings, this, () -> Clock.instance().stop() );
 	}
 
 	/** 새 게임: 보드 전체가 바뀐다(Clear, 패턴 Apply). 진행을 멈추고 보드를
@@ -365,10 +367,8 @@ public class Universe extends JPanel
 
 	private static final Color SELECTION_COLOR = new Color( 0, 70, 200 );
 
-	/** 선택 영역이 있으면 그 테두리를 그린다. 반투명 채우기를 쓰지 않는
-	 *  이유: 게임이 도는 동안에는 바뀐 블록만 다시 그려지므로(refreshNow),
-	 *  그 위에 매번 덧칠하면 안 바뀐 부분의 색이 점점 진해진다. 불투명한
-	 *  테두리는 몇 번을 다시 그려도 결과가 같다.
+	/** 선택 영역이 있으면 그 테두리를 그린다. 보드 전체를 그린 뒤에 그 위에
+	 *  그린다(paint 참고). 불투명한 테두리라 몇 번을 다시 그려도 결과가 같다.
 	 */
 	private void paintSelection( Graphics g )
 	{	Rectangle selected = selectTool.selection();
@@ -411,8 +411,12 @@ public class Universe extends JPanel
 
 	private void doLoad()
 	{
+		// A window is about to open, so the game pauses first (team rule: a new
+		// window pauses the game and editing). The original kept ticking behind it.
 		Clock.instance().stop();
 		File file;
+		// Cancelling the chooser is not a failure, so no "Read Failed!" dialog.
+		// The original caught a cancel and a failed read in the same catch.
 		try { file = Files.userSelected(".", ".life", "Life File", "Load"); }
 		catch (FileNotFoundException cancelled) { return; }
 		try (InputStream in = new FileInputStream(file)) {
@@ -431,11 +435,14 @@ public class Universe extends JPanel
 
 	private void doStore()
 	{
-		Clock.instance().stop();
+		Clock.instance().stop();	// pause before the window opens, as in doLoad()
 		File file;
 		try { file = Files.userSelected(".", ".life", "Life File", "Write"); }
-		catch (FileNotFoundException cancelled) { return; }
+		catch (FileNotFoundException cancelled) { return; }	// cancelled, not failed
 		try (OutputStream out = new FileOutputStream(file)) {
+			// createMemento() already copies the live cells into the memento.
+			// The original transferred them once more here, so each coordinate
+			// was written to the file twice. Files stay readable both ways.
 			outermostCell.createMemento().flush(out);
 		} catch (IOException ex) {
 			JOptionPane.showMessageDialog(this, "Write Failed!", "The Game of Life", JOptionPane.ERROR_MESSAGE);
@@ -461,35 +468,10 @@ public class Universe extends JPanel
 		paintSelection(g);
 	}
 
-	/** Force a screen refresh by queing a request on
-	 *  the Swing event queue. This is an example of the
-	 *  Active Object pattern (not covered by the Gang of Four).
-	 *  This method is called on every clock tick. Note that
-	 *  the redraw() method on a given <code>Cell</code>
-	 *  does nothing if the <code>Cell</code> doesn't
-	 *  have to be refreshed.
-	 */
-
-	private void refreshNow()
-	{	SwingUtilities.invokeLater
-		(	new Runnable()
-			{	public void run()
-				{	Graphics g = getGraphics();
-					if( g == null )		// Universe not displayable
-						return;
-					try
-					{
-						Rectangle panelBounds = getBounds();
-						panelBounds.x = 0;
-						panelBounds.y = 0;
-						outermostCell.redraw(g, panelBounds, false); //{=Universe.redraw2}
-						paintSelection(g);
-					}
-					finally
-					{	g.dispose();
-					}
-				}
-			}
-		);
-	}
+	// The original refreshNow() is removed. It was queued from the timer thread on
+	// every tick and redrew only the blocks that the last computation had changed.
+	// The board now also changes without a computation (timeline moves, undo,
+	// patterns), and a block's "changed" mark is updated only by a computation, so
+	// a partial redraw could leave old cells on the screen. Every change is drawn
+	// by the history's change listener calling repaint() instead (see constructor).
 }
