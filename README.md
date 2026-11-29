@@ -7,7 +7,7 @@ CAU CSE DP project
 
 - 원본 기능(Grid·Go 메뉴, 클릭 편집, `.life` 파일 저장·불러오기, Conway 규칙)은 그대로 동작합니다.
 - 새 기능은 새 클래스로 만들고 원본 클래스는 필요한 곳만 고쳤습니다. 소스 14개 → 79개, 고친 원본은 7개(`Universe`, `Life`, `Clock`, `Cell`, `Neighborhood`, `Resident`, `MenuSite`)입니다.
-- JUnit 5로 검증합니다. `bash scripts/test.sh`(Windows: `powershell -ExecutionPolicy Bypass -File scripts\test.ps1`)가 `test/`와 `tests/`의 테스트 510개를 한 번에 실행합니다(커밋 `f86f355`에서 510개 통과).
+- JUnit 5 테스트 510개로 원본 기능의 유지, 기능 각각, 기능 사이의 연결을 검증합니다(아래 「실행과 테스트」).
 
 | 기능 | 화면 | 적용한 패턴 | 설명 |
 |---|---|---|---|
@@ -27,6 +27,44 @@ CAU CSE DP project
   - Undo는 같은 세대 안의 편집만 되돌립니다. 세대 진행, 타임라인 이동, 새 게임, 규칙·경계 변경이 일어나면 Undo 목록을 비웁니다.
   - 새 게임(Clear, Load, 패턴 Apply)과 규칙·경계 변경은 타임라인을 새 0세대로 시작합니다.
 - 지키지 못한 곳: 타임라인과 통계는 같은 패키지에서 서로 참조합니다. 패턴 메뉴는 정지 동작을 넘겨받지 않고 `Clock`을 직접 부릅니다. 연결을 모두 맡은 `Universe`가 256줄에서 477줄로 커졌습니다.
+
+## 실행과 테스트
+
+JDK 17 이상이 필요합니다(`pom.xml`과 `build.sh`가 Java 17을 대상으로 컴파일합니다). 전체 테스트는 Windows 11, Temurin JDK 25에서, 타임라인·통계 브랜치는 macOS, JDK 26에서 확인했습니다.
+
+### 실행
+
+| 환경 | 방법 |
+|---|---|
+| Windows | `run.bat`. `JAVA_HOME`이 있으면 그 JDK를, 없으면 PATH의 `javac`/`java`를 씁니다 |
+| macOS, Linux | `sh run.command`. `build.sh`로 `build/Life-Game-timeline.jar`를 만든 뒤 실행합니다 |
+| IDE | Eclipse: `src`를 소스 폴더로, `test`와 `tests`를 테스트 소스 폴더로 등록하고 JUnit 5를 추가합니다. IntelliJ IDEA: `pom.xml`을 열고 `com.holub.life.Life.main()`을 실행합니다 |
+
+직접 컴파일해 실행하려면 저장소 루트에서:
+
+```sh
+javac -encoding UTF-8 -cp bin -d bin -sourcepath src src/com/holub/life/Life.java
+java -cp bin com.holub.life.Life
+```
+
+- 저장소 루트의 `com/`에 있는 class 파일은 원본 Holub Life 그대로입니다. `run.bat`, `run.command`와 위 명령은 `src`를 새로 컴파일한 결과(`bin/` 또는 `build/`)를 실행합니다.
+- `bin/`, `build/`, `out/`, `lib/`는 Git에 올리지 않습니다.
+- `Grid > Load`로 불러올 예제 보드는 `examples/`에 있습니다(아래 「3. 예제 파일」).
+
+### 테스트
+
+```sh
+bash scripts/test.sh                                          # Git Bash, macOS, Linux
+powershell -ExecutionPolicy Bypass -File scripts\test.ps1     # Windows PowerShell
+```
+
+- 스크립트는 `src`, `test/`, `tests/`를 `out/`에 컴파일하고 JUnit 5 콘솔 실행기(`junit-platform-console-standalone-1.10.2.jar`)로 전부 실행합니다. 실행기가 `lib/`에 없으면 내려받습니다.
+- 테스트 폴더가 둘인 것은 기능 브랜치마다 다른 폴더를 썼기 때문입니다. 타임라인·통계는 `tests/`, 나머지 기능과 기능 연결은 `test/`에 있습니다.
+- 2026-11-29 커밋 `f86f355`에서 510개가 모두 통과했습니다(테스트 클래스 42개, 테스트 대역 같은 도우미 파일 4개).
+- 화면이 없는 환경에서는 실제 메뉴를 만드는 18개(`SimulationMenuTest` 7, `UniverseWiringTest` 11)만 aborted로 끝나고 나머지 492개는 통과합니다.
+- `pom.xml`은 테스트 소스로 `tests/`만 지정합니다. 전체 테스트는 위 스크립트로 실행하세요.
+- 원본 기능이 유지되는지는 `LifeLikeRuleTest.conwayMatchesOriginalFormula`(원본 Conway 식과 이웃 0~8 비교), `FeatureConnectionTest.wallBoundaryKeepsTheOriginalBehaviour`(보드 밖은 죽은 칸), `PatternPresetTest.existingSaveAndLoadStillWork`(`.life` 저장·불러오기), `EditToolTest.toggleFlipsTheCellOnEachPress`(클릭 토글) 등이 확인합니다.
+- 기능 사이의 연결은 창 없이 `FeatureConnectionTest`(23개)가, 실제 `Universe`·시계·메뉴 항목으로 `UniverseWiringTest`(11개)가 확인합니다.
 
 ## 단축키·매크로
 
@@ -223,41 +261,13 @@ willBeAlive = settings.rule().nextState( amAlive, neighbors );
 
 패턴은 사용자 홈의 `.holub-life/patterns.xml`에 저장되어 재실행 후에도 유지됩니다. 기존 Grid 메뉴의 `.life` 보드 파일과 별도 형식입니다. 최대 64×64 모양과 한글 이름을 지원합니다. 빈 이름, 중복 이름, 예약 이름 Current 및 살아 있는 셀이 없는 패턴은 새로 저장할 수 없습니다.
 
-## 실행
-
-Java 8 이상에서 실행할 수 있습니다. 저장소 루트에서 소스를 컴파일한 뒤 실행하세요.
+사용자 홈의 파일을 건드리지 않고 시험하려면 실행할 때 저장 파일 경로를 지정합니다.
 
 ```sh
-javac -encoding UTF-8 -cp bin -d bin -sourcepath src src/com/holub/life/Life.java
-java -cp bin com.holub.life.Life
+java -Dholub.life.patterns.file=build/ui-patterns.xml -cp bin com.holub.life.Life
 ```
 
-Windows에서는 `run.bat`을 실행할 수 있습니다. JAVA_HOME이 있으면 해당 JDK를 사용하고, 없으면 PATH의 javac/java를 사용합니다.
-
-```powershell
-$env:JAVA_HOME = 'C:\Program Files\Java\jdk-22'
-.\run.bat
-```
-
-Eclipse에서는 Java 프로젝트에 src를 소스 폴더로 등록한 뒤 Life.java를 **Run As → Java Application**으로 실행합니다. 테스트도 실행하려면 test를 소스 폴더로 등록하고 JUnit 5 라이브러리를 추가합니다.
-
-## 테스트
-
-JUnit 5 테스트로 기본 프리셋, 세대 변화, 편집 상태, 현재 보드 스냅샷, 파일 저장·불러오기와 실패 시 편집 보존을 검증할 수 있습니다. 이전 편집 창에서 통과한 39개 테스트 기록은 이번 UI 변경 이전의 결과이며, 최신 버전은 다시 실행해야 합니다.
-
-설치된 Eclipse의 JUnit 플러그인 JAR와 JDK 9 이상을 이용한 명령줄 실행:
-
-```powershell
-.\tools\test.ps1 -JdkDirectory 'C:\Program Files\Java\jdk-22' -EclipsePlugins 'C:\path\to\eclipse\plugins'
-```
-
-이 스크립트는 운영 소스를 Java 8 대상으로 컴파일합니다. 별도 데이터로 GUI를 시험하려면 테스트 스크립트 실행 후 다음 명령을 사용합니다.
-
-```powershell
-& "$env:JAVA_HOME\bin\java.exe" '-Dholub.life.patterns.file=build/ui-patterns.xml' -cp build/classes com.holub.life.Life
-```
-
-## 설계와 통합
+### 설계와 통합
 
 Observer로 모델 변경을 화면에 반영하고, Repository로 파일 저장을 분리합니다. 현재 보드 읽기와 패턴 배치는 기존 Composite/Memento 구조를 활용하며, 배치 요청은 Command로 전달합니다. 썸네일 렌더링은 PatternListCellRenderer에 분리합니다.
 
@@ -272,35 +282,35 @@ Observer로 모델 변경을 화면에 반영하고, Repository로 파일 저장
 - SRP: 편집 상태와 버튼 규칙(`PatternEditorModel`), 파일 저장(`FilePatternRepository`), 배치(`PatternPlacer`), 목록 그리기(`PatternListCellRenderer`), 창(`PatternEditorDialog`)을 나눴습니다.
 - DIP: 편집 모델은 `PatternRepository` 인터페이스만 압니다. 테스트는 메모리 저장소로 바꿔 끼워 저장 실패 때 편집 내용이 남는지 확인합니다. 모델에는 Swing 의존이 없습니다.
 - 패턴 창은 타임라인과 Undo를 모릅니다. `Universe`가 넘겨준 새 게임 콜백(`Consumer<Runnable>`)에 배치 명령을 넘기면, `Universe`가 진행을 멈추고 명령을 실행한 뒤 타임라인을 새 0세대로 시작하고 Undo 목록을 비웁니다.
-- 테스트: `test/com/holub/life/patterns/`의 `FilePatternRepositoryTest`(8), `PatternEditorTest`(21), `PatternPresetTest`(12).
+- 테스트: `test/com/holub/life/patterns/`의 `FilePatternRepositoryTest`(8), `PatternEditorTest`(21), `PatternPresetTest`(12). 기본 프리셋의 모양과 세대 변화, 편집 상태, 현재 보드 스냅샷, 파일 저장·불러오기와 저장 실패 시 편집 보존을 확인합니다.
 - 한계: `PatternLibraryMenu`는 창을 열기 전에 `Clock.instance().stop()`을 직접 부릅니다(다른 창은 정지 동작을 넘겨받습니다). `PatternRepository`의 구현은 테스트를 빼면 1개입니다.
 
-### 주요 변경 파일
+#### 주요 변경 파일
 
 | 경로 | 역할 |
 | --- | --- |
-| `src/com/holub/life/patterns/` | 기본 프리셋, 현재 보드 스냅샷, 썸네일 목록, XML 저장 및 배치 명령 (Java 소스 17개) |
+| `src/com/holub/life/patterns/` | 기본 프리셋, 현재 보드 스냅샷, 썸네일 목록, XML 저장 및 배치 명령 (Java 소스 16개) |
 | `src/com/holub/life/Universe.java` | 기존 게임 화면의 Grid 메뉴에 Patterns... 항목 연결 |
 | `src/com/holub/life/Neighborhood.java` | 패턴 불러오기 후 블록 경계의 활성 상태 전파 보완 |
 | `test/com/holub/life/patterns/` | 프리셋, 편집 모델 및 저장소 테스트 3개 클래스 |
-| `run.bat`, `tools/` | Windows 실행 및 테스트 도구 |
+| `run.bat` | Windows 실행 |
 
 패턴 패키지만 복사하면 기존 게임 화면에 메뉴가 연결되지 않습니다. 다른 기능과 통합할 때는 `Universe.java`의 메뉴 설치 호출과 `Neighborhood.transfer()`의 경계 상태 보완도 함께 유지하고 전체 테스트를 실행하세요. Conway의 생존·사망 규칙과 기존 Grid/Go 기능은 유지합니다.
 
 초기 구현 및 이전 편집 창의 설계 근거와 UML은 [패턴 라이브러리 구현 문서](docs/pattern-library.md)를 참고하세요. 해당 문서의 직접 격자 편집 및 new.../load UI 설명은 현재 버전과 다릅니다. 현재 버전의 사용법은 이 README를 기준으로 합니다.
-# Life Game — Timeline & Statistics
+# 세대 타임라인과 셀 통계
 
-CAU CSE Design Pattern 팀 프로젝트의 **세대 되돌리기와 셀 통계 통합 구현**입니다.
+세대 되돌리기(타임라인)와 셀 통계 기능의 설명입니다.
 Holub Life Game을 기반으로 `feature/generation-timeline`의 기록·탐색 기능과
 `statistics`의 통계·시각화 기능을 하나의 세대 모델에 연결했습니다.
 
 - 저장소: [DesignPattern-26-2/Life-Game](https://github.com/DesignPattern-26-2/Life-Game)
-- 통합 브랜치: `feature/timeline-statistics`
+- 작업 브랜치: `feature/timeline-statistics`(2026-11-28에 `integration`으로 병합)
 - 구현 기준: 통합 커밋 `14db634`에 2026-11-26의 연속 저장·10만 개 한도·사용자 지정 확대 탐색·실행/정지 통합 반영
 - 참고 문서: [기존 Timeline README](https://github.com/DesignPattern-26-2/Life-Game/blob/4579b45/README.md), [기존 Statistics README](https://github.com/DesignPattern-26-2/Life-Game/blob/bf42422/README.md)
 
-이 문서는 **현재 통합 코드의 동작**을 설명합니다. 두 원본 브랜치와 달라진 정책은 각 섹션에 명시했습니다.
-기능 설명은 **Timeline → Statistics** 순서이며, 실행 방법·코드 구조·JUnit·성능 자료는 뒤쪽 공통 섹션에 모았습니다.
+이 절은 **현재 통합 코드의 동작**을 설명합니다. 두 원본 브랜치와 달라진 정책은 각 섹션에 명시했습니다.
+기능 설명은 **Timeline → Statistics** 순서이며, 두 기능의 예제 파일·코드 구조·JUnit·성능 자료는 뒤쪽에 모았습니다. 실행과 전체 테스트 방법은 위의 「실행과 테스트」를 따릅니다.
 
 ## 1. Timeline — 세대 기록과 탐색
 
@@ -317,7 +327,7 @@ Holub Life Game을 기반으로 `feature/generation-timeline`의 기록·탐색 
 | +1세대 | 다음 저장 기록을 재생하고, 저장 끝에서는 새 세대를 계산 |
 | 상태 표시 | 현재 세대, 저장 범위, 저장 개수와 한도, 반복·안정 상태 |
 
-실행 버튼의 기본 간격은 150ms이며 원본 `Go` 메뉴의 속도 선택도 유지합니다.
+실행 버튼은 `Go` 메뉴에서 마지막으로 고른 속도로 다시 시작합니다(한 번도 고르지 않았으면 Slow, 150ms).
 통합 버튼은 메뉴를 통한 시작·정지, 탐색, 셀 편집에 따른 정지, 안정 상태 자동 정지와 동기화됩니다.
 `처음`은 항상 0세대를 뜻하지 않습니다. 오래된 기록이 만료되면 남아 있는 가장 오래된 세대로 이동합니다.
 
@@ -393,7 +403,7 @@ Holub Life Game을 기반으로 `feature/generation-timeline`의 기록·탐색 
 처음부터 고정 블록·빈 보드는 0세대, 단독 셀이 1세대에 소멸하면 1세대에서 멈춥니다.
 안정 상태에서 `+1세대`를 눌러도 번호가 증가하지 않으며 편집 후에는 다시 진행할 수 있습니다.
 
-반복 분석의 담당 모듈 이동과 슬라이더 색상 표시는 **검토 중이며 구현하지 않았습니다.**
+반복 분석의 담당 모듈 이동과 슬라이더 색상 표시는 **검토만 했고 구현하지 않았습니다.**
 현재는 `LifeHistory`와 `CycleDetector`의 결과를 타임라인 문구와 통계가 사용합니다.
 
 ### 1.6 기존 Timeline 브랜치 대비 변경
@@ -408,7 +418,7 @@ Holub Life Game을 기반으로 `feature/generation-timeline`의 기록·탐색 
 | 실행 제어 | 실행·정지 버튼 분리 | 실제 실행 상태를 반영하는 통합 버튼 |
 | 세대별 데이터 | 보드 스냅샷 | 보드 스냅샷 + 해당 세대 통계 |
 
-`Clear`와 성공한 `Load`는 새 0세대부터 시작합니다. `Store`는 현재 보드만 기존 `.life` 형식으로 저장합니다.
+`Clear`, 성공한 `Load`, 패턴 `Apply`, 규칙·경계 변경은 새 0세대부터 시작합니다. `Store`는 현재 보드만 기존 `.life` 형식으로 저장합니다.
 앱 종료 후 히스토리 복구와 여러 분기 동시 보관은 지원하지 않습니다.
 
 ## 2. Statistics — 셀 통계와 시각화
@@ -430,7 +440,7 @@ Holub Life Game을 기반으로 `feature/generation-timeline`의 기록·탐색 
 | 반복 확인 비율 | 현재 기준 배치 이후 진행한 세대 중 반복 감지 시점부터 현재까지의 세대가 차지하는 비율 |
 | 감지·주기 | 반복을 감지한 세대와 확인된 주기 길이 |
 
-군집은 보드 가장자리를 넘어 반대쪽과 연결하지 않습니다.
+군집은 보드 가장자리를 넘어 반대쪽과 연결하지 않습니다. Boundary가 Torus여도 마찬가지입니다.
 분모가 0인 지표는 계산할 수 없으므로 `—`로 표시합니다.
 초기 배치·편집 직후에는 `기준 배치`를 표시하고 생존율도 `—`로 표시합니다.
 
@@ -469,7 +479,7 @@ Blinker의 한 세대 전환에서는 기존 3개 중 중앙 셀 1개가 살아�
 | 반복 중 계속 진행 | 세대별 통계 계속 저장. 보드 스냅샷은 불변 상태를 공유할 수 있음 |
 | 안정 상태 | 세대 번호와 기록을 추가하지 않고 현재 통계 유지 |
 | 오래된 기록 만료 | 보드와 대응 통계를 함께 만료. 조회 가능한 범위도 일치 |
-| Clear / 성공한 Load | 새 0세대 및 새 통계 기준 배치 생성 |
+| Clear / 성공한 Load / 패턴 Apply / 규칙·경계 변경 | 새 0세대 및 새 통계 기준 배치 생성 |
 
 ### 2.5 기존 Statistics 브랜치 대비 변경
 
@@ -485,39 +495,9 @@ Blinker의 한 세대 전환에서는 기존 3개 중 중앙 셀 1개가 살아�
 | 그래프·셀 이력 | 최근 120세대·64세대 표시 | 표시 길이는 유지하고, 보관 범위와 편집 기준 세대 안으로 제한 |
 
 따라서 기존 Statistics README의 실행·테스트 명령이나 초기화 설명을 그대로 적용하지 말고,
-아래 공통 실행 방법과 JUnit 안내를 사용하세요.
+위의 「실행과 테스트」와 아래 JUnit 안내를 사용하세요.
 
-## 3. 공통 실행 방법
-
-**JDK 17 이상**이 필요합니다. `java -version`과 `javac -version`으로 확인하세요.
-
-처음 내려받는 경우:
-
-```bash
-git clone --branch feature/timeline-statistics https://github.com/DesignPattern-26-2/Life-Game.git
-cd Life-Game
-```
-
-프로젝트 최상위 폴더에서 실행합니다.
-
-```bash
-sh run.command
-```
-
-소스를 빌드한 뒤 실행합니다. 현재 코드의 창 제목은 **`2026-11-26 · 통계 통합·10만 세대`**입니다.
-이전 창이 열려 있다면 종료한 뒤 다시 실행하세요.
-
-빌드·실행을 나누려면:
-
-```bash
-sh build.sh
-java -jar build/Life-Game-timeline.jar
-```
-
-- Windows: `run.bat` 실행.
-- IntelliJ IDEA: `pom.xml`을 프로젝트로 열고 JDK 17 이상을 지정한 뒤 `com.holub.life.Life.main()` 실행.
-- 검증 환경: macOS / JDK 26.0.2.1, Java 17 대상으로 컴파일. Windows 및 Maven 실행 경로는 별도 미검증.
-- `build/`는 Git 제외 대상이며 빌드 시 생성됩니다. 루트 `com/`의 기존 바이너리 대신 새 실행 파일을 사용하세요.
+## 3. 예제 파일
 
 `Grid > Load`에서 예제를 불러올 수 있습니다.
 
@@ -529,7 +509,7 @@ java -jar build/Life-Game-timeline.jar
 
 ## 4. 공통 구조와 기능 연결
 
-주요 구현은 `src/com/holub/life/`, 테스트는 `tests/com/holub/life/`에 있습니다.
+타임라인·통계의 구현은 `src/com/holub/life/`, 테스트는 `tests/com/holub/life/`에 있습니다.
 
 | 클래스 | 책임 |
 |---|---|
@@ -547,13 +527,13 @@ java -jar build/Life-Game-timeline.jar
 | `Neighborhood` | 복원 후 계산 캐시 갱신 및 격자 경계 계산 |
 
 상태 보존·복원에는 Memento를 활용하고, 모델 변경 및 실행 상태 알림으로 두 화면을 갱신합니다.
-다른 팀 기능을 연결할 때는 다음 규칙을 유지합니다.
+다른 기능은 다음 규칙으로 타임라인에 연결되어 있습니다.
 
-- 보드 편집: 실행 정지 → 보드 변경 → `LifeHistory.boardEdited()`.
-- 새 게임: 보드 변경 후 `LifeHistory.reset()`.
-- 다음 진행: `LifeHistory.advance()` 사용. 보드 계산만 직접 호출하면 기록·통계와 어긋날 수 있습니다.
+- 보드 편집: 실행 정지 → 보드 변경 → `LifeHistory.boardEdited()`. 편집 도구와 Edit 메뉴는 `EditSession`이 이 순서를 지키고, 셀이 실제로 바뀐 편집만 한 번 알립니다.
+- 새 게임: 보드 변경 후 `LifeHistory.reset()`. Clear와 패턴 Apply는 `Universe.newGame`, Load는 `Universe.doLoad`가 부릅니다.
+- 다음 진행: `LifeHistory.advance()` 사용. 시계의 틱 리스너는 이것 하나이고, 경계 모드에 맞춘 다음 세대 계산은 `Universe`가 `LifeHistory`에 넘깁니다. 보드 계산만 직접 호출하면 기록·통계와 어긋날 수 있습니다.
 - 상태 변경과 화면 갱신: Swing 이벤트 스레드(EDT)에서 순서대로 처리.
-- 규칙·보드 크기·경계 조건 변경: 새 히스토리를 시작하고 스냅샷과 반복 판정의 상태 범위를 재검토.
+- 규칙·경계 변경: `Universe`의 설정 리스너가 `LifeHistory.reset()`으로 새 히스토리를 시작합니다. 한 타임라인의 세대는 같은 규칙으로 계산된 것이어야 하고, 반복·안정 판정도 이전 규칙의 결과이기 때문입니다.
 
 ## 5. JUnit 테스트
 
@@ -564,7 +544,8 @@ JUnit은 기대값과 실제 결과를 자동으로 비교합니다.
 ### 검증 결과와 범위
 
 - **통합 코드 수정 전:** 기존 Timeline 검사 153개가 변경 없이 포함되어 있음을 확인하고, 통계 검사 6개와 함께 **159개 통과**.
-- **2026-11-26 현재 코드:** **193개 성공 / 실패 0 / 건너뜀 0**. 빌드된 실행 JAR을 대상으로도 동일하게 통과.
+- **2026-11-26 브랜치 코드:** **193개 성공 / 실패 0 / 건너뜀 0**. 빌드된 실행 JAR을 대상으로도 동일하게 통과.
+- **통합 뒤(2026-11-29, `f86f355`):** 이 193개를 포함한 전체 510개가 통과했습니다(위 「실행과 테스트」).
 - 반복 후 저장 중단을 기대하던 검사는 새 연속 저장 요구에 맞춰 갱신했습니다.
 
 | 검사 묶음 | 사례 수 | 주요 내용 |
@@ -588,22 +569,11 @@ JUnit은 기대값과 실제 결과를 자동으로 비교합니다.
 
 ### 실행 방법
 
-JUnit Jupiter **5.11.4**, Platform Console Standalone **1.11.4**를 사용합니다.
-`lib/*.jar`는 Git에 포함되지 않으므로 처음 내려받은 경우 실행기를 준비하세요.
+타임라인·통계 테스트는 `bash scripts/test.sh`(Windows: `scripts\test.ps1`)가 다른 기능의 테스트와 함께 컴파일해 실행합니다(위 「실행과 테스트」).
 게임 실행만 할 때는 JUnit이 필요하지 않습니다.
 
-```bash
-mkdir -p lib
-curl -fL "https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.11.4/junit-platform-console-standalone-1.11.4.jar" -o lib/junit-platform-console-standalone-1.11.4.jar
-sh test.sh
-```
-
-실행기가 있으면 `sh test.sh`만 실행합니다. Windows용 스크립트는 `test.bat`입니다.
-스크립트는 프로그램 빌드 → 테스트 컴파일 → JUnit 실행 → XML 결과 저장을 수행합니다.
-결과는 터미널과 `build/test-results/`에서 확인할 수 있습니다.
-
-검사는 창 없는 headless 환경입니다. 실제 OS 창의 메뉴·마우스·파일 선택기 전체,
-Windows/Maven 실행, 나머지 팀 기능 통합 후의 동작은 별도로 확인해야 합니다.
+이 193개는 모두 화면 없이 돌고, 다른 기능과의 연결은 `test/`의 `FeatureConnectionTest`, `UniverseWiringTest`가 확인합니다.
+실제 OS 창의 마우스 조작과 파일 선택 창은 JUnit 밖에서 확인해야 합니다.
 
 ## 6. 메모리와 성능
 
@@ -616,10 +586,10 @@ Windows/Maven 실행, 나머지 팀 기능 통합 후의 동작은 별도로 확
 
 실제 64×64 Blinker에서 10만 개를 보관한 채 계산·통계·두 UI 값 갱신 10,000회의 p95는 **0.0935ms**였습니다.
 합성 비반복 검사에서는 GC를 포함한 최대 약 **29.56ms**가 관찰됐습니다.
-이는 현재 Mac의 headless 측정이며 4GB 구형 노트북의 무발열·무지연을 보장하지 않습니다.
+이는 타임라인 담당자의 Mac에서 headless로 측정한 값이며 4GB 구형 노트북의 무발열·무지연을 보장하지 않습니다.
 정량 예산과 조건은 [통합 검토 보고서](docs/INTEGRATION-REVIEW.txt)에 정리했습니다.
 
-성능 측정은 JUnit과 별도로 실행합니다.
+성능 측정은 JUnit과 별도로 실행합니다. 스크립트가 클래스패스 구분자로 `:`를 쓰므로 macOS·Linux에서 실행합니다.
 
 ```bash
 sh benchmarks/run.sh
@@ -629,9 +599,9 @@ sh benchmarks/run.sh
 
 - [기능 보존 사전 검토·요청 반영·메모리 분석](docs/INTEGRATION-REVIEW.txt)
 - [수정 전 159개 검사 로그](docs/integration-baseline-tests.txt)
-- [현재 193개 검사 로그](docs/integrated-test-results.txt)
+- [2026-11-26 브랜치의 193개 검사 로그](docs/integrated-test-results.txt)
 - [통계 포함 성능 측정](docs/integrated-performance.txt)
-- [JUnit 의존성 안내](docs/DEPENDENCIES.txt)
+- [JUnit 의존성 안내(타임라인 브랜치와 `pom.xml`의 5.11.4 기준)](docs/DEPENDENCIES.txt)
 
 `docs/AUDIT-REPORT.txt`, `docs/DELIVERY-VERIFICATION.txt`, `docs/test-results.txt`는 이전 11월 22일 버전의 기록입니다.
 현재 동작은 이 README와 통합 검토 보고서를 기준으로 확인하세요.
